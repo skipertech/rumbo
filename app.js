@@ -71,6 +71,7 @@
       const nom = (f.length >= 4 ? f.slice(1, f.length - 2) : f.slice(0, f.length - 2)).join(' ').trim();
       clientes.push({ cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, sel: false });
     });
+    if (q.get('pre') === '1') clientes.forEach((c) => { c.sel = true; });   // el sistema ya filtro: llegan marcados
     if (q.get('r') === '0') $('chkVuelve').checked = false;
     if (/^\d{1,2}:\d{2}$/.test(q.get('t') || '')) $('txtHora').value = q.get('t').padStart(5, '0');
     if (q.get('s') && isFinite(+q.get('s'))) $('txtServicio').value = +q.get('s');

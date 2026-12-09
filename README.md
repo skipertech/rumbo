@@ -37,6 +37,7 @@ Se abre la página con parámetros en la URL. La ruta se calcula sola al abrir.
 | `c` | `duration` (por defecto) o `distance` | `duration` |
 
 | `sel` | `1`: no calcula al abrir, muestra la lista de clientes de `p` para elegir cuáles visitar | `1` |
+| `pre` | `1`: con `sel=1`, los clientes llegan marcados (el sistema de origen ya los filtró) | `1` |
 
 Los parámetros pueden ir en la query (`?o=...&p=...`) o en el hash (`#o=...&p=...`). **Se recomienda el hash:** no viaja al servidor (los datos de los clientes no llegan a GitHub) y admite listas de cientos de puntos.
 
