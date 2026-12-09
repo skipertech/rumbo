@@ -1,0 +1,262 @@
+/*
+ * Rumbo - pagina principal. Todo corre en el navegador; no se guarda nada.
+ *
+ * Parametros por URL (los arma GeneXus u otro sistema):
+ *   o = salida            "Nombre~lat~lon"
+ *   p = clientes          "cod~Nombre~lat~lon|cod~Nombre~lat~lon|..."   (cod es opcional: "Nombre~lat~lon")
+ *   r = 1|0               volver a la salida (por defecto 1)
+ *   t = HH:MM             hora de salida
+ *   s = minutos           tiempo por entrega
+ *   c = duration|distance criterio
+ * Si viene p, la ruta se calcula sola al abrir.
+ */
+(function () {
+  'use strict';
+  const OSRM = 'https://router.project-osrm.org';
+  const FACTOR_CALLE = 1.3, KMH_ESTIMADA = 30, MAX_PUNTOS = 90;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const num = (s) => parseFloat(String(s).trim().replace(',', '.'));
+
+  // ---------- mapa ----------
+  const map = L.map('map', { zoomControl: true }).setView([-34.88, -56.17], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+  let capa = L.layerGroup().addTo(map);
+
+  function pin(label, base) {
+    return L.divIcon({ className: '', html: `<div class="pin${base ? ' base' : ''}">${esc(label)}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+  }
+
+  // ---------- lectura de puntos ----------
+  function parseTexto(txt) {
+    const pts = [], errores = [];
+    txt.split(/\r?\n/).forEach((linea, i) => {
+      if (!linea.trim()) return;
+      const f = linea.split(';');
+      if (f.length < 3) { errores.push(`línea ${i + 1}: faltan datos`); return; }
+      const lon = num(f[f.length - 1]), lat = num(f[f.length - 2]);
+      const nombre = f.slice(0, f.length - 2).join(';').trim() || `Punto ${pts.length + 1}`;
+      if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) {
+        errores.push(`línea ${i + 1} (${nombre}): coordenadas inválidas`); return;
+      }
+      pts.push({ nombre, lat, lon });
+    });
+    return { pts, errores };
+  }
+
+  function leerURL() {
+    const q = new URLSearchParams(location.search);
+    if (!q.get('p')) return false;
+    const lineas = [];
+    const o = (q.get('o') || '').split('~');
+    if (o.length >= 3) lineas.push(`${o.slice(0, o.length - 2).join(' ')}; ${o[o.length - 2]}; ${o[o.length - 1]}`);
+    q.get('p').split('|').forEach((it) => {
+      const f = it.split('~');
+      if (f.length < 3) return;
+      const nombre = f.length >= 4 ? `${f.slice(1, f.length - 2).join(' ')} (${f[0]})` : f[0];
+      lineas.push(`${nombre}; ${f[f.length - 2]}; ${f[f.length - 1]}`);
+    });
+    $('txtPuntos').value = lineas.join('\n');
+    if (q.get('r') === '0') $('chkVuelve').checked = false;
+    if (/^\d{1,2}:\d{2}$/.test(q.get('t') || '')) $('txtHora').value = q.get('t').padStart(5, '0');
+    if (q.get('s') && isFinite(+q.get('s'))) $('txtServicio').value = +q.get('s');
+    if (q.get('c') === 'distance') $('selCriterio').value = 'distance';
+    return true;
+  }
+
+  // ---------- distancias ----------
+  function haversineKm(a, b) {
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function estimada(a, b) {
+    const km = haversineKm(a, b) * FACTOR_CALLE;
+    return { distance: km * 1000, duration: km / KMH_ESTIMADA * 3600 };
+  }
+
+  async function fetchJSON(url, ms) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 10000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.code && j.code !== 'Ok') throw new Error(j.code);
+      return j;
+    } finally { clearTimeout(t); }
+  }
+  const coords = (pts) => pts.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+
+  async function matrices(pts) {
+    const n = pts.length;
+    try {
+      const j = await fetchJSON(`${OSRM}/table/v1/driving/${coords(pts)}?annotations=duration,distance`, 12000);
+      const dur = [], dist = [];
+      for (let i = 0; i < n; i++) {
+        dur.push([]); dist.push([]);
+        for (let k = 0; k < n; k++) {
+          const e = estimada(pts[i], pts[k]);
+          const d = j.durations && j.durations[i] ? j.durations[i][k] : null;
+          const m = j.distances && j.distances[i] ? j.distances[i][k] : null;
+          dur[i].push(d == null ? e.duration * 3 : d);        // sin camino: penalizado
+          dist[i].push(m == null ? e.distance * 3 : m);
+        }
+      }
+      return { duration: dur, distance: dist, fuente: 'calle' };
+    } catch (e) {
+      const dur = [], dist = [];
+      for (let i = 0; i < n; i++) {
+        dur.push([]); dist.push([]);
+        for (let k = 0; k < n; k++) { const x = estimada(pts[i], pts[k]); dur[i].push(x.duration); dist[i].push(x.distance); }
+      }
+      return { duration: dur, distance: dist, fuente: 'recta', error: e.message };
+    }
+  }
+
+  async function geometria(ordenPts) {
+    try {
+      const j = await fetchJSON(`${OSRM}/route/v1/driving/${coords(ordenPts)}?overview=full&geometries=geojson&steps=false`, 12000);
+      const ruta = j.routes[0];
+      return {
+        linea: ruta.geometry.coordinates.map((c) => [c[1], c[0]]),
+        tramos: ruta.legs.map((l) => ({ distance: l.distance, duration: l.duration }))
+      };
+    } catch (e) { return null; }
+  }
+
+  // ---------- formato ----------
+  const hhmm = (min) => { const m = Math.round(min) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+  const durTxt = (seg) => { const m = Math.round(seg / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+  const kmTxt = (m) => (m / 1000).toLocaleString('es-UY', { maximumFractionDigits: 1 });
+  const ll = (p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+
+  function linksMaps(seq) {
+    const out = [];
+    for (let i = 0; i < seq.length - 1; i += 9) {
+      const seg = seq.slice(i, i + 10);
+      if (seg.length < 2) break;
+      const u = new URL('https://www.google.com/maps/dir/');
+      u.searchParams.set('api', '1');
+      u.searchParams.set('origin', ll(seg[0]));
+      u.searchParams.set('destination', ll(seg[seg.length - 1]));
+      if (seg.length > 2) u.searchParams.set('waypoints', seg.slice(1, -1).map(ll).join('|'));
+      u.searchParams.set('travelmode', 'driving');
+      out.push({ url: u.toString(), desde: i, hasta: i + seg.length - 1 });
+    }
+    return out;
+  }
+
+  // ---------- proceso ----------
+  function estado(msg, error) { const e = $('lblEstado'); e.textContent = msg || ''; e.className = 'status' + (error ? ' error' : ''); }
+
+  async function optimizar() {
+    const { pts, errores } = parseTexto($('txtPuntos').value);
+    if (errores.length) { estado('Revisá: ' + errores.slice(0, 3).join(' · '), true); return; }
+    if (pts.length < 2) { estado('Cargá la salida y al menos un cliente.', true); return; }
+    if (pts.length > MAX_PUNTOS) { estado(`Máximo ${MAX_PUNTOS} puntos por ruta.`, true); return; }
+
+    const vuelve = $('chkVuelve').checked, criterio = $('selCriterio').value;
+    const servicioMin = Math.max(0, +$('txtServicio').value || 0);
+    const [h, m] = ($('txtHora').value || '08:00').split(':').map(Number);
+    $('btnOptimizar').disabled = true;
+    estado('Calculando distancias…');
+    try {
+      const M = await matrices(pts);
+      estado('Buscando el mejor orden…');
+      await new Promise((r) => setTimeout(r, 20));
+      const sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
+      const orden = sol.route.map((i) => pts[i]);
+      const seq = vuelve ? orden.concat([orden[0]]) : orden;
+
+      estado('Dibujando el recorrido…');
+      const geo = M.fuente === 'calle' ? await geometria(seq) : null;
+      const tramos = geo ? geo.tramos : seq.slice(1).map((p, k) => {
+        const a = sol.route[k], b = vuelve && k === seq.length - 2 ? sol.route[0] : sol.route[k + 1];
+        return { distance: M.distance[a][b], duration: M.duration[a][b] };
+      });
+
+      // horas estimadas
+      let t = h * 60 + m, kmTot = 0, segTot = 0;
+      const filas = [{ p: orden[0], eta: t, base: true, label: 'S', sub: 'Salida' }];
+      tramos.forEach((tr, k) => {
+        t += tr.duration / 60; kmTot += tr.distance; segTot += tr.duration;
+        const destino = seq[k + 1], esRegreso = vuelve && k === tramos.length - 1;
+        filas.push({ p: destino, eta: t, base: esRegreso, label: esRegreso ? 'S' : String(k + 1),
+          sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje` });
+        if (!esRegreso) { t += servicioMin; segTot += servicioMin * 60; }
+      });
+
+      mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve, fuente: M.fuente, exact: sol.exact, servicioMin });
+      estado(M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', M.fuente !== 'calle');
+    } catch (e) {
+      estado('No se pudo calcular la ruta: ' + e.message, true);
+    } finally {
+      $('btnOptimizar').disabled = false;
+    }
+  }
+
+  function mostrar(r) {
+    $('cardResultado').hidden = false;
+    $('btnPrint').disabled = false;
+    $('kKm').textContent = kmTxt(r.kmTot);
+    $('kTiempo').textContent = durTxt(r.segTot);
+    $('kFin').textContent = hhmm(r.fin);
+    $('kFin').nextElementSibling.textContent = r.vuelve ? 'hora de regreso' : 'hora de fin';
+    $('lblFuente').textContent = (r.fuente === 'calle' ? 'Distancias por calle (OSRM). ' : 'Distancias en línea recta ×1,3 a 30 km/h. ')
+      + (r.exact ? 'Orden óptimo exacto.' : 'Orden optimizado (heurística).')
+      + (r.servicioMin ? ` Incluye ${r.servicioMin} min por entrega.` : '');
+
+    $('lstParadas').innerHTML = r.filas.map((f) => `
+      <li><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
+        <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span></span>
+        <span class="eta">${hhmm(f.eta)}</span></li>`).join('');
+
+    const links = linksMaps(r.seq);
+    $('lnkMaps').innerHTML = links.map((l, i) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">Abrir en Google Maps${links.length > 1 ? ` – tramo ${i + 1} (paradas ${l.desde}–${l.hasta})` : ''}</a>`).join('');
+
+    const texto = ['Ruta de entregas:']
+      .concat(r.filas.slice(1).filter((f) => !f.base).map((f) => `${f.label}. ${f.p.nombre} (${hhmm(f.eta)})`))
+      .concat([''], links.map((l, i) => (links.length > 1 ? `Tramo ${i + 1}: ` : 'Mapa: ') + l.url)).join('\n');
+    $('lnkWhatsapp').href = 'https://wa.me/?text=' + encodeURIComponent(texto);
+
+    capa.clearLayers();
+    const bounds = [];
+    if (r.geo) L.polyline(r.geo.linea, { color: '#1f6f9c', weight: 5, opacity: .85 }).addTo(capa);
+    else L.polyline(r.seq.map((p) => [p.lat, p.lon]), { color: '#1f6f9c', weight: 3, dashArray: '6 6' }).addTo(capa);
+    r.filas.forEach((f, i) => {
+      if (i === r.filas.length - 1 && r.vuelve) return;
+      L.marker([f.p.lat, f.p.lon], { icon: pin(f.label, f.base) }).bindPopup(`<b>${esc(f.p.nombre)}</b><br>${hhmm(f.eta)}`).addTo(capa);
+      bounds.push([f.p.lat, f.p.lon]);
+    });
+    if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
+    if (window.innerWidth <= 760) $('cardResultado').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function contar() {
+    const { pts } = parseTexto($('txtPuntos').value);
+    $('lblCant').textContent = pts.length ? `${Math.max(0, pts.length - 1)} cliente(s) + salida` : '';
+  }
+
+  const EJEMPLO = [
+    'Imprenta (salida); -34.8937; -56.1659',
+    'Cliente Pocitos; -34.9105; -56.1500',
+    'Cliente Ciudad Vieja; -34.9065; -56.2070',
+    'Cliente Malvín; -34.8920; -56.1030',
+    'Cliente Prado; -34.8580; -56.2010',
+    'Cliente Carrasco; -34.8840; -56.0560',
+    'Cliente Cordón; -34.8990; -56.1750',
+    'Cliente Unión; -34.8790; -56.1400',
+    'Cliente Parque Batlle; -34.8960; -56.1560'
+  ].join('\n');
+
+  $('btnEjemplo').addEventListener('click', () => { $('txtPuntos').value = EJEMPLO; contar(); });
+  $('txtPuntos').addEventListener('input', contar);
+  $('btnOptimizar').addEventListener('click', optimizar);
+  $('btnPrint').addEventListener('click', () => window.print());
+
+  if (leerURL()) { contar(); optimizar(); } else { contar(); }
+})();

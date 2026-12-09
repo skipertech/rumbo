@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rumbo · Optimizador de rutas</title>
+<meta name="description" content="Ordena las visitas a clientes por la ruta más corta. Skipertech.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">⟳</span> Rumbo <small>optimizador de rutas · Skipertech</small></div>
+  <div class="top-actions no-print">
+    <button id="btnPrint" class="ghost" disabled>Imprimir hoja</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel">
+    <div class="card no-print" id="cardInput">
+      <h2>Puntos a visitar</h2>
+      <p class="hint">Una línea por cliente: <code>Nombre; latitud; longitud</code>. La primera línea es la <b>salida</b> (depósito o local).</p>
+      <textarea id="txtPuntos" rows="8" spellcheck="false" placeholder="Imprenta; -34.9011; -56.1645&#10;Cliente A; -34.8900; -56.1500"></textarea>
+      <div class="row">
+        <button id="btnEjemplo" class="ghost">Cargar ejemplo</button>
+        <span class="muted" id="lblCant"></span>
+      </div>
+
+      <div class="opts">
+        <label><input type="checkbox" id="chkVuelve" checked> Volver a la salida al terminar</label>
+        <label>Optimizar por
+          <select id="selCriterio">
+            <option value="duration">tiempo de viaje</option>
+            <option value="distance">distancia</option>
+          </select>
+        </label>
+        <label>Hora de salida <input type="time" id="txtHora" value="08:00"></label>
+        <label>Minutos por entrega <input type="number" id="txtServicio" value="10" min="0" max="240"></label>
+      </div>
+
+      <button id="btnOptimizar" class="primary">Optimizar ruta</button>
+      <p class="status" id="lblEstado" role="status"></p>
+    </div>
+
+    <div class="card" id="cardResultado" hidden>
+      <h2>Ruta sugerida</h2>
+      <div class="kpis">
+        <div><b id="kKm">–</b><span>km</span></div>
+        <div><b id="kTiempo">–</b><span>tiempo total</span></div>
+        <div><b id="kFin">–</b><span>hora de regreso</span></div>
+      </div>
+      <p class="muted" id="lblFuente"></p>
+      <ol class="stops" id="lstParadas"></ol>
+      <div class="no-print">
+        <h3>Para el chofer</h3>
+        <div id="lnkMaps" class="links"></div>
+        <a id="lnkWhatsapp" class="btn whatsapp" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="map-wrap">
+    <div id="map" aria-label="Mapa de la ruta"></div>
+  </section>
+</main>
+
+<footer class="foot no-print">
+  Los datos no se guardan: se procesan en este navegador. Distancias por calle con el servidor público de
+  <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> (uso de prueba); si no responde se usa distancia en línea recta.
+  Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="tsp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
