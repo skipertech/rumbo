@@ -41,6 +41,16 @@ button.primary:disabled { opacity: .6; cursor: wait; }
 button.ghost { background: transparent; color: var(--brand); }
 button:disabled { opacity: .5; cursor: default; }
 .btn.whatsapp { background: #1d9b55; border-color: #1d9b55; color: #fff; margin-top: 8px; }
+input[type=search] { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font: inherit; }
+button.link { background: none; border: none; color: var(--brand-2); padding: 4px 6px; font-size: 13px; }
+.checklist { list-style: none; margin: 6px 0 10px; padding: 0; max-height: 46vh; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 8px; }
+.checklist li { border-bottom: 1px solid var(--line); }
+.checklist li:last-child { border-bottom: none; }
+.checklist label { display: flex; gap: 8px; align-items: center; padding: 7px 10px; cursor: pointer; }
+.checklist label:hover { background: var(--accent); }
+.checklist .cod { color: var(--muted); font-size: 12px; margin-left: auto; }
 .status { min-height: 1.2em; font-size: 13px; margin: 8px 0 0; color: var(--muted); }
 .status.error { color: #c0392b; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }

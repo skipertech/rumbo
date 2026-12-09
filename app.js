@@ -47,25 +47,78 @@
     return { pts, errores };
   }
 
+  // Los datos pueden venir en ?query o en #hash (el hash no viaja al servidor y admite listas largas)
+  function parametros() {
+    const h = location.hash.length > 1 ? new URLSearchParams(location.hash.slice(1)) : null;
+    return h && h.get('p') ? h : new URLSearchParams(location.search);
+  }
+  const linea = (p) => `${p.nombre}; ${p.lat}; ${p.lon}`;
+
+  // Devuelve 'auto' (calcular ya), 'sel' (mostrar lista para elegir) o false (sin datos)
   function leerURL() {
-    const q = new URLSearchParams(location.search);
+    const q = parametros();
     if (!q.get('p')) return false;
-    const lineas = [];
     const o = (q.get('o') || '').split('~');
-    if (o.length >= 3) lineas.push(`${o.slice(0, o.length - 2).join(' ')}; ${o[o.length - 2]}; ${o[o.length - 1]}`);
+    base = o.length >= 3 ? { nombre: o.slice(0, o.length - 2).join(' ').trim() || 'Salida', lat: num(o[o.length - 2]), lon: num(o[o.length - 1]) } : null;
+    if (base && (!isFinite(base.lat) || !isFinite(base.lon))) base = null;
+    clientes = [];
     q.get('p').split('|').forEach((it) => {
       const f = it.split('~');
       if (f.length < 3) return;
-      const nombre = f.length >= 4 ? `${f.slice(1, f.length - 2).join(' ')} (${f[0]})` : f[0];
-      lineas.push(`${nombre}; ${f[f.length - 2]}; ${f[f.length - 1]}`);
+      const lat = num(f[f.length - 2]), lon = num(f[f.length - 1]);
+      if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
+      const cod = f.length >= 4 ? f[0].trim() : '';
+      const nom = (f.length >= 4 ? f.slice(1, f.length - 2) : f.slice(0, f.length - 2)).join(' ').trim();
+      clientes.push({ cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, sel: false });
     });
-    $('txtPuntos').value = lineas.join('\n');
     if (q.get('r') === '0') $('chkVuelve').checked = false;
     if (/^\d{1,2}:\d{2}$/.test(q.get('t') || '')) $('txtHora').value = q.get('t').padStart(5, '0');
     if (q.get('s') && isFinite(+q.get('s'))) $('txtServicio').value = +q.get('s');
     if (q.get('c') === 'distance') $('selCriterio').value = 'distance';
-    return true;
+    if (q.get('sel') === '1') { mostrarSeleccion(); return 'sel'; }
+    $('txtPuntos').value = (base ? [base] : []).concat(clientes).map(linea).join('\n');
+    return 'auto';
   }
+
+  // ---------- seleccion de clientes (cuando el sistema manda todos los POI) ----------
+  let base = null, clientes = [];
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  function mostrarSeleccion() {
+    $('cardSeleccion').hidden = false;
+    $('lblBase').textContent = base ? base.nombre : 'sin base: se usa el primer cliente elegido';
+    pintarLista();
+  }
+  function visibles() {
+    const t = norm($('txtBuscar').value.trim());
+    return clientes.filter((c) => !t || norm(c.nom).includes(t) || norm(c.cod).includes(t));
+  }
+  function pintarLista() {
+    const vis = visibles();
+    $('lstClientes').innerHTML = vis.slice(0, 400).map((c) => `
+      <li><label><input type="checkbox" data-i="${clientes.indexOf(c)}"${c.sel ? ' checked' : ''}>
+        <span>${esc(c.nom)}</span><span class="cod">${esc(c.cod)}</span></label></li>`).join('')
+      + (vis.length > 400 ? `<li><label class="muted">… ${vis.length - 400} más: afiná la búsqueda</label></li>` : '');
+    contarSel();
+  }
+  function contarSel() {
+    const n = clientes.filter((c) => c.sel).length;
+    $('lblSel').textContent = `${n} seleccionado${n === 1 ? '' : 's'} de ${clientes.length}`;
+  }
+  $('lstClientes').addEventListener('change', (e) => {
+    const i = e.target.getAttribute('data-i');
+    if (i !== null) { clientes[+i].sel = e.target.checked; contarSel(); }
+  });
+  $('txtBuscar').addEventListener('input', pintarLista);
+  $('btnTodos').addEventListener('click', () => { visibles().forEach((c) => { c.sel = true; }); pintarLista(); });
+  $('btnNinguno').addEventListener('click', () => { clientes.forEach((c) => { c.sel = false; }); pintarLista(); });
+  $('btnUsarSel').addEventListener('click', () => {
+    const sel = clientes.filter((c) => c.sel);
+    if (!sel.length) { estado('Marcá al menos un cliente.', true); return; }
+    $('txtPuntos').value = (base ? [base] : []).concat(sel).map(linea).join('\n');
+    contar();
+    optimizar();
+  });
 
   // ---------- distancias ----------
   function haversineKm(a, b) {
@@ -258,5 +311,7 @@
   $('btnOptimizar').addEventListener('click', optimizar);
   $('btnPrint').addEventListener('click', () => window.print());
 
-  if (leerURL()) { contar(); optimizar(); } else { contar(); }
+  const modo = leerURL();
+  contar();
+  if (modo === 'auto') optimizar();
 })();

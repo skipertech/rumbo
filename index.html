@@ -18,6 +18,21 @@
 
 <main class="layout">
   <section class="panel">
+    <div class="card no-print" id="cardSeleccion" hidden>
+      <h2>Elegí los clientes a visitar</h2>
+      <p class="hint">Salida: <b id="lblBase">–</b></p>
+      <input type="search" id="txtBuscar" placeholder="Buscar por nombre o código…" autocomplete="off">
+      <div class="row">
+        <span class="muted" id="lblSel">0 seleccionados</span>
+        <span>
+          <button id="btnTodos" class="link">Marcar visibles</button>
+          <button id="btnNinguno" class="link">Ninguno</button>
+        </span>
+      </div>
+      <ul class="checklist" id="lstClientes"></ul>
+      <button id="btnUsarSel" class="primary">Usar los seleccionados</button>
+    </div>
+
     <div class="card no-print" id="cardInput">
       <h2>Puntos a visitar</h2>
       <p class="hint">Una línea por cliente: <code>Nombre; latitud; longitud</code>. La primera línea es la <b>salida</b> (depósito o local).</p>
