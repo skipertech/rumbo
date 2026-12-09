@@ -133,7 +133,16 @@
     if (!sel.length) { estado('Marcá al menos un cliente.', true); return; }
     $('txtPuntos').value = (base ? [base] : []).concat(sel).map(linea).join('\n');
     contar();
+    $('cardSeleccion').hidden = true;      // se pliega la lista: queda a la vista el resultado
+    $('btnCambiar').hidden = false;
     optimizar();
+  });
+  $('btnCambiar').addEventListener('click', () => {
+    $('cardResultado').hidden = true;
+    $('cardSeleccion').hidden = false;
+    $('btnPrint').disabled = true;
+    pintarLista();
+    $('cardSeleccion').scrollIntoView({ behavior: 'smooth' });
   });
 
   // ---------- distancias ----------
@@ -302,7 +311,7 @@
       bounds.push([f.p.lat, f.p.lon]);
     });
     if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
-    if (window.innerWidth <= 760) $('cardResultado').scrollIntoView({ behavior: 'smooth' });
+    $('cardResultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function contar() {

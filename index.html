@@ -6,7 +6,7 @@
 <title>Rumbo · Optimizador de rutas</title>
 <meta name="description" content="Ordena las visitas a clientes por la ruta más corta. Skipertech.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -59,7 +59,7 @@
     </div>
 
     <div class="card" id="cardResultado" hidden>
-      <h2>Ruta sugerida</h2>
+      <div class="row"><h2>Ruta sugerida</h2><button id="btnCambiar" class="link no-print" hidden>Cambiar clientes</button></div>
       <div class="kpis">
         <div><b id="kKm">–</b><span>km</span></div>
         <div><b id="kTiempo">–</b><span>tiempo total</span></div>
@@ -87,7 +87,7 @@
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="tsp.js"></script>
-<script src="app.js"></script>
+<script src="tsp.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
