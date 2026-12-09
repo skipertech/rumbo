@@ -105,6 +105,21 @@
   function contarSel() {
     const n = clientes.filter((c) => c.sel).length;
     $('lblSel').textContent = `${n} seleccionado${n === 1 ? '' : 's'} de ${clientes.length}`;
+    dibujarSeleccion();
+  }
+  // Antes de optimizar: la base y los clientes marcados en el mapa (los no marcados en gris)
+  let ajustado = false;
+  function dibujarSeleccion() {
+    if (!$('cardResultado').hidden) return;
+    capa.clearLayers();
+    const b = [];
+    clientes.forEach((c) => {
+      L.circleMarker([c.lat, c.lon], { radius: c.sel ? 7 : 4, color: c.sel ? '#174f70' : '#98a4ae', weight: 2,
+        fillColor: c.sel ? '#1f6f9c' : '#c9d1d8', fillOpacity: c.sel ? .9 : .6 }).bindTooltip(esc(c.nom)).addTo(capa);
+      if (c.sel) b.push([c.lat, c.lon]);
+    });
+    if (base) { L.marker([base.lat, base.lon], { icon: pin('S', true) }).bindTooltip(esc(base.nombre)).addTo(capa); b.push([base.lat, base.lon]); }
+    if (!ajustado && b.length) { map.fitBounds(b, { padding: [30, 30] }); ajustado = true; }
   }
   $('lstClientes').addEventListener('change', (e) => {
     const i = e.target.getAttribute('data-i');
