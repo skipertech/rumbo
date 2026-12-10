@@ -3,7 +3,7 @@
  *
  * Parametros por URL (los arma GeneXus u otro sistema):
  *   o = salida            "Nombre~lat~lon"
- *   p = clientes          "cod~Nombre~lat~lon|cod~Nombre~lat~lon|..."   (cod es opcional: "Nombre~lat~lon")
+ *   p = clientes          "cod~Nombre~lat~lon~horario~minutos|..."  (horario M/T/9-12 y minutos opcionales; cod opcional)
  *   r = 1|0               volver a la salida (por defecto 1)
  *   t = HH:MM             hora de salida
  *   s = minutos           tiempo por entrega
@@ -31,28 +31,46 @@
   }
 
   // ---------- lectura de puntos ----------
+  // Linea: "Nombre; lat; lon" o "Nombre; lat; lon; horario; minutos"
+  //   horario: M (mañana), T (tarde), "9-12", "08:30-11:00" o vacio; minutos: tiempo de entrega de ese cliente
   function parseTexto(txt) {
     const pts = [], errores = [];
     txt.split(/\r?\n/).forEach((linea, i) => {
       if (!linea.trim()) return;
-      const f = linea.split(';');
+      const f = linea.split(';').map((s) => s.trim());
       if (f.length < 3) { errores.push(`línea ${i + 1}: faltan datos`); return; }
-      const lon = num(f[f.length - 1]), lat = num(f[f.length - 2]);
-      const nombre = f.slice(0, f.length - 2).join(';').trim() || `Punto ${pts.length + 1}`;
+      let nombre, lat, lon, ven = '', min = 0;
+      if (f.length >= 4) { nombre = f[0]; lat = num(f[1]); lon = num(f[2]); ven = f[3] || ''; min = parseInt(f[4], 10) || 0; }
+      else { lon = num(f[f.length - 1]); lat = num(f[f.length - 2]); nombre = f.slice(0, f.length - 2).join(';'); }
+      nombre = nombre || `Punto ${pts.length + 1}`;
       if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) {
         errores.push(`línea ${i + 1} (${nombre}): coordenadas inválidas`); return;
       }
-      pts.push({ nombre, lat, lon });
+      pts.push({ nombre, lat, lon, ven, min });
     });
     return { pts, errores };
   }
+
+  // Horario de entrega -> ventana en minutos del dia {a, b, txt} o null (cualquier hora)
+  const aMin = (v, def) => { const x = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return x ? +x[1] * 60 + +x[2] : def; };
+  function ventana(ven) {
+    const v = String(ven || '').trim();
+    if (!v) return null;
+    const mFin = aMin($('txtMFin').value, 720), tIni = aMin($('txtTIni').value, 780);
+    if (/^m/i.test(v)) return { a: 0, b: mFin, txt: `mañana, hasta ${hhmm(mFin)}` };
+    if (/^t/i.test(v)) return { a: tIni, b: 1440, txt: `tarde, desde ${hhmm(tIni)}` };
+    const x = /(\d{1,2})(?::(\d{2}))?\s*(?:-|a|hasta)\s*(\d{1,2})(?::(\d{2}))?/i.exec(v);
+    if (x) { const a = +x[1] * 60 + (+x[2] || 0), b = +x[3] * 60 + (+x[4] || 0); if (b > a) return { a, b, txt: `${hhmm(a)} a ${hhmm(b)}` }; }
+    return null;
+  }
+  const venCorta = (ven) => (/^m/i.test(ven || '') ? 'Mañana' : /^t/i.test(ven || '') ? 'Tarde' : (ven || ''));
 
   // Los datos pueden venir en ?query o en #hash (el hash no viaja al servidor y admite listas largas)
   function parametros() {
     const h = location.hash.length > 1 ? new URLSearchParams(location.hash.slice(1)) : null;
     return h && h.get('p') ? h : new URLSearchParams(location.search);
   }
-  const linea = (p) => `${p.nombre}; ${p.lat}; ${p.lon}`;
+  const linea = (p) => `${String(p.nombre).replace(/;/g, ',')}; ${p.lat}; ${p.lon}` + (p.ven || p.min ? `; ${p.ven || ''}; ${p.min || ''}` : '');
 
   // Devuelve 'auto' (calcular ya), 'sel' (mostrar lista para elegir) o false (sin datos)
   function leerURL() {
@@ -65,11 +83,16 @@
     q.get('p').split('|').forEach((it) => {
       const f = it.split('~');
       if (f.length < 3) return;
-      const lat = num(f[f.length - 2]), lon = num(f[f.length - 1]);
+      let cod = '', nom, lat, lon, ven = '', min = 0;
+      if (f.length >= 6) {          // cod~Nombre~lat~lon~horario~minutos
+        cod = f[0].trim(); nom = f[1].trim(); lat = num(f[2]); lon = num(f[3]); ven = f[4].trim(); min = parseInt(f[5], 10) || 0;
+      } else {
+        lat = num(f[f.length - 2]); lon = num(f[f.length - 1]);
+        cod = f.length >= 4 ? f[0].trim() : '';
+        nom = (f.length >= 4 ? f.slice(1, f.length - 2) : f.slice(0, f.length - 2)).join(' ').trim();
+      }
       if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
-      const cod = f.length >= 4 ? f[0].trim() : '';
-      const nom = (f.length >= 4 ? f.slice(1, f.length - 2) : f.slice(0, f.length - 2)).join(' ').trim();
-      clientes.push({ cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, sel: false });
+      clientes.push({ cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, ven, min, sel: false });
     });
     if (q.get('pre') === '1') clientes.forEach((c) => { c.sel = true; });   // el sistema ya filtro: llegan marcados
     if (q.get('r') === '0') $('chkVuelve').checked = false;
@@ -98,7 +121,7 @@
     const vis = visibles();
     $('lstClientes').innerHTML = vis.slice(0, 400).map((c) => `
       <li><label><input type="checkbox" data-i="${clientes.indexOf(c)}"${c.sel ? ' checked' : ''}>
-        <span>${esc(c.nom)}</span><span class="cod">${esc(c.cod)}</span></label></li>`).join('')
+        <span>${esc(c.nom)}${c.ven ? ` <span class="tag">${esc(venCorta(c.ven))}</span>` : ''}</span><span class="cod">${esc(c.cod)}</span></label></li>`).join('')
       + (vis.length > 400 ? `<li><label class="muted">… ${vis.length - 400} más: afiná la búsqueda</label></li>` : '');
     contarSel();
   }
@@ -246,7 +269,34 @@
       const M = await matrices(pts);
       estado('Buscando el mejor orden…');
       await new Promise((r) => setTimeout(r, 20));
-      const sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
+
+      // horario y tiempo de entrega de cada punto (la salida no tiene)
+      const t0 = h * 60 + m;
+      const win = pts.map((p, i) => (i === 0 ? null : ventana(p.ven)));
+      const serv = pts.map((p, i) => (i === 0 ? 0 : (p.min > 0 ? p.min : servicioMin)));
+      const conHorarios = win.some((w) => w);
+      // Recorre una ruta en el tiempo: espera si llega antes del horario y acumula minutos de atraso
+      function simular(route) {
+        let t = t0, late = 0, dist = 0;
+        for (let k = 1; k < route.length; k++) {
+          const a = route[k - 1], b = route[k];
+          t += M.duration[a][b] / 60; dist += M.distance[a][b];
+          const w = win[b];
+          if (w) { if (t < w.a) t = w.a; else if (t > w.b) late += t - w.b; }
+          t += serv[b];
+        }
+        if (vuelve && route.length > 1) { const a = route[route.length - 1]; t += M.duration[a][0] / 60; dist += M.distance[a][0]; }
+        return { t, late, dist };
+      }
+      let sol;
+      if (conHorarios) {
+        // primero cumplir los horarios (cada minuto de atraso pesa mucho), despues tiempo o distancia
+        const costo = (r) => { const s = simular(r); return (criterio === 'distance' ? s.dist / 500 : s.t - t0) + s.late * 1000; };
+        const semilla = [0].concat(pts.map((p, i) => i).slice(1).sort((x, y) => ((win[x] ? win[x].a : 0) - (win[y] ? win[y].a : 0)) || (M.duration[0][x] - M.duration[0][y])));
+        sol = RumboTSP.solveWith(pts.length, costo, { timeMs: 1500, seeds: [semilla] });
+      } else {
+        sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
+      }
       const orden = sol.route.map((i) => pts[i]);
       const seq = vuelve ? orden.concat([orden[0]]) : orden;
 
@@ -257,19 +307,29 @@
         return { distance: M.distance[a][b], duration: M.duration[a][b] };
       });
 
-      // horas estimadas
-      let t = h * 60 + m, kmTot = 0, segTot = 0;
+      // horas estimadas (con esperas por horario y el tiempo de entrega de cada cliente)
+      let t = t0, kmTot = 0, segTot = 0, fuera = 0;
       const filas = [{ p: orden[0], eta: t, base: true, label: 'S', sub: 'Salida' }];
       tramos.forEach((tr, k) => {
         t += tr.duration / 60; kmTot += tr.distance; segTot += tr.duration;
         const destino = seq[k + 1], esRegreso = vuelve && k === tramos.length - 1;
-        filas.push({ p: destino, eta: t, base: esRegreso, label: esRegreso ? 'S' : String(k + 1),
-          sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje` });
-        if (!esRegreso) { t += servicioMin; segTot += servicioMin * 60; }
+        const idx = esRegreso ? 0 : sol.route[k + 1];
+        let extra = '', warn = false;
+        if (!esRegreso && win[idx]) {
+          const w = win[idx];
+          if (t < w.a) { extra = ` · espera ${durTxt((w.a - t) * 60)} (${w.txt})`; segTot += (w.a - t) * 60; t = w.a; }
+          else if (t > w.b) { extra = ` · fuera de horario (${w.txt})`; warn = true; fuera++; }
+          else extra = ` · horario ${w.txt}`;
+        }
+        if (!esRegreso && pts[idx].min > 0) extra += ` · entrega ${pts[idx].min} min`;
+        filas.push({ p: destino, eta: t, base: esRegreso, warn, label: esRegreso ? 'S' : String(k + 1),
+          sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje${extra}` });
+        if (!esRegreso) { t += serv[idx]; segTot += serv[idx] * 60; }
       });
 
-      mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve, fuente: M.fuente, exact: sol.exact, servicioMin });
-      estado(M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', M.fuente !== 'calle');
+      mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve, fuente: M.fuente, exact: sol.exact, servicioMin, conHorarios });
+      if (fuera) estado(`${fuera} cliente${fuera === 1 ? '' : 's'} no llega${fuera === 1 ? '' : 'n'} dentro de su horario: probá salir más temprano o repartir los clientes en otra ruta.`, true);
+      else estado(M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', M.fuente !== 'calle');
     } catch (e) {
       estado('No se pudo calcular la ruta: ' + e.message, true);
     } finally {
@@ -286,10 +346,11 @@
     $('kFin').nextElementSibling.textContent = r.vuelve ? 'hora de regreso' : 'hora de fin';
     $('lblFuente').textContent = (r.fuente === 'calle' ? 'Distancias por calle (OSRM). ' : 'Distancias en línea recta ×1,3 a 30 km/h. ')
       + (r.exact ? 'Orden óptimo exacto.' : 'Orden optimizado (heurística).')
-      + (r.servicioMin ? ` Incluye ${r.servicioMin} min por entrega.` : '');
+      + (r.conHorarios ? ' Respeta los horarios de entrega.' : '')
+      + (r.servicioMin ? ` Entregas de ${r.servicioMin} min salvo las que tienen su propio tiempo.` : '');
 
     $('lstParadas').innerHTML = r.filas.map((f) => `
-      <li><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
+      <li${f.warn ? ' class="warn"' : ''}><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
         <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span></span>
         <span class="eta">${hhmm(f.eta)}</span></li>`).join('');
 

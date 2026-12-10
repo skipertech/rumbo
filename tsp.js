@@ -67,17 +67,22 @@
     return [0].concat(a);
   }
 
-  // Mejora local: 2-opt (invertir un tramo) y Or-opt (mover 1 a 3 paradas a otro lugar).
-  // Se recalcula el costo completo en cada intento: correcto con matriz asimetrica y rapido para N <= 100.
   function improve(c, route, roundTrip, deadline) {
-    let best = route.slice(), bestCost = routeCost(c, best, roundTrip), improved = true;
+    return improveWith((r) => routeCost(c, r, roundTrip), route, deadline);
+  }
+
+  // Mejora local: 2-opt (invertir un tramo) y Or-opt (mover 1 a 3 paradas a otro lugar).
+  // Se recalcula el costo completo en cada intento: sirve para matriz asimetrica y para costos con
+  // horarios (esperas, llegadas tarde), y es rapido para N <= 100.
+  function improveWith(cost, route, deadline) {
+    let best = route.slice(), bestCost = cost(best), improved = true;
     const n = best.length;
     while (improved && Date.now() < deadline) {
       improved = false;
       for (let i = 1; i < n - 1 && !improved; i++) {
         for (let j = i + 1; j < n; j++) {
           const cand = best.slice(0, i).concat(best.slice(i, j + 1).reverse(), best.slice(j + 1));
-          const v = routeCost(c, cand, roundTrip);
+          const v = cost(cand);
           if (v < bestCost - 1e-9) { best = cand; bestCost = v; improved = true; break; }
         }
       }
@@ -87,7 +92,7 @@
           for (let p = 1; p <= rest.length; p++) {
             if (p === i) continue;
             const cand = rest.slice(0, p).concat(seg, rest.slice(p));
-            const v = routeCost(c, cand, roundTrip);
+            const v = cost(cand);
             if (v < bestCost - 1e-9) { best = cand; bestCost = v; improved = true; break; }
           }
         }
@@ -124,6 +129,36 @@
     return { route: best.route, cost: best.cost, exact: false };
   }
 
-  global.RumboTSP = { solve: solve, routeCost: routeCost };
+  /**
+   * Orden de visitas con una funcion de costo cualquiera (por ejemplo, con horarios de entrega).
+   * @param {number} n          cantidad de nodos (0 = salida)
+   * @param {(route:number[])=>number} cost   costo de una ruta que empieza en 0
+   * @param {{timeMs?: number, seeds?: number[][]}} opt   seeds: ordenes iniciales sugeridos
+   * hasta 8 clientes prueba todas las combinaciones (exacto); si no, arranques + 2-opt / Or-opt
+   */
+  function solveWith(n, cost, opt) {
+    const timeMs = (opt && opt.timeMs) || 1500;
+    if (n <= 2) { const r = n === 2 ? [0, 1] : [0]; return { route: r, cost: cost(r), exact: true }; }
+    if (n - 1 <= 8) {
+      const idx = []; for (let i = 1; i < n; i++) idx.push(i);
+      let best = null, bv = Infinity;
+      (function perm(l) {
+        if (l === idx.length) { const r = [0].concat(idx), v = cost(r); if (v < bv) { bv = v; best = r; } return; }
+        for (let i = l; i < idx.length; i++) { [idx[l], idx[i]] = [idx[i], idx[l]]; perm(l + 1); [idx[l], idx[i]] = [idx[i], idx[l]]; }
+      })(0);
+      return { route: best, cost: bv, exact: true };
+    }
+    const deadline = Date.now() + timeMs, rnd = mulberry32(777);
+    const starts = ((opt && opt.seeds) || []).concat([shuffled(n, rnd).sort((a, b) => a - b)]);
+    let best = null;
+    starts.forEach((s) => { const r = improveWith(cost, s, deadline); if (!best || r.cost < best.cost) best = r; });
+    while (Date.now() < deadline) {
+      const r = improveWith(cost, shuffled(n, rnd), deadline);
+      if (r.cost < best.cost - 1e-9) best = r;
+    }
+    return { route: best.route, cost: best.cost, exact: false };
+  }
+
+  global.RumboTSP = { solve: solve, solveWith: solveWith, routeCost: routeCost };
   if (typeof module !== 'undefined') module.exports = global.RumboTSP;
 })(typeof window !== 'undefined' ? window : globalThis);
