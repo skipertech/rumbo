@@ -30,7 +30,7 @@ Se abre la página con parámetros en la URL. La ruta se calcula sola al abrir.
 | Parámetro | Formato | Ejemplo |
 |---|---|---|
 | `o` | salida: `Nombre~lat~lon` | `Imprenta~-34.8937~-56.1659` |
-| `p` | clientes separados por `|`: `cod~Nombre~lat~lon~horario~minutos` (cod, horario —M, T o 9-12— y minutos son opcionales) |\|`: `cod~Nombre~lat~lon` (el `cod` es opcional) | `12~Cliente A~-34.91~-56.15\|15~Cliente B~-34.90~-56.20` |
+| `p` | clientes separados por `|`: `cod~Nombre~lat~lon~horario~minutos` (cod, horario —M, T o 9-12— y minutos son opcionales) | `12~Cliente A~-34.91~-56.15~M~20|15~Cliente B~-34.90~-56.20` |
 | `r` | `1` vuelve a la salida (por defecto), `0` termina en el último cliente | `1` |
 | `t` | hora de salida `HH:MM` | `08:00` |
 | `s` | minutos por entrega | `10` |
