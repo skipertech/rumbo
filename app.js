@@ -272,7 +272,8 @@
 
       // horario y tiempo de entrega de cada punto (la salida no tiene)
       const t0 = h * 60 + m;
-      const win = pts.map((p, i) => (i === 0 ? null : ventana(p.ven)));
+      const usarHorarios = $('chkHorarios').checked;
+      const win = pts.map((p, i) => (i === 0 || !usarHorarios ? null : ventana(p.ven)));
       const serv = pts.map((p, i) => (i === 0 ? 0 : (p.min > 0 ? p.min : servicioMin)));
       const conHorarios = win.some((w) => w);
       // Recorre una ruta en el tiempo: espera si llega antes del horario y acumula minutos de atraso
@@ -396,6 +397,11 @@
   $('txtPuntos').addEventListener('input', contar);
   $('btnOptimizar').addEventListener('click', optimizar);
   $('btnPrint').addEventListener('click', () => window.print());
+  // Sin horarios: se ocultan los cortes de mañana/tarde (los minutos de entrega por cliente se siguen usando)
+  const verCortes = () => document.querySelectorAll('.opts label.horario').forEach((l) => { l.hidden = !$('chkHorarios').checked; });
+  $('chkHorarios').addEventListener('change', verCortes);
+  if (parametros().get('h') === '0') $('chkHorarios').checked = false;   // ?h=0 / #h=0: arranca sin horarios
+  verCortes();
 
   const modo = leerURL();
   contar();

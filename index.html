@@ -6,7 +6,7 @@
 <title>Rumbo · Optimizador de rutas</title>
 <meta name="description" content="Ordena las visitas a clientes por la ruta más corta. Skipertech.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -52,8 +52,9 @@
         </label>
         <label>Hora de salida <input type="time" id="txtHora" value="08:00"></label>
         <label>Minutos por entrega <input type="number" id="txtServicio" value="10" min="0" max="240"></label>
-        <label>Clientes "de mañana": hasta <input type="time" id="txtMFin" value="12:00"></label>
-        <label>Clientes "de tarde": desde <input type="time" id="txtTIni" value="13:00"></label>
+        <label class="chk"><input type="checkbox" id="chkHorarios" checked> Respetar horarios de entrega</label>
+        <label class="horario">Clientes "de mañana": hasta <input type="time" id="txtMFin" value="12:00"></label>
+        <label class="horario">Clientes "de tarde": desde <input type="time" id="txtTIni" value="13:00"></label>
       </div>
 
       <button id="btnOptimizar" class="primary">Optimizar ruta</button>
@@ -89,7 +90,7 @@
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="tsp.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="tsp.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

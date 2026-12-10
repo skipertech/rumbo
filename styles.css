@@ -88,3 +88,4 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--brand-2); margin-left: 4px; }
 .stops li.warn .sub, .stops li.warn .eta { color: #c0392b; }
 .stops li.warn .n { background: #c0392b; }
+.opts label.chk { justify-content: flex-start; }
