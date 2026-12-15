@@ -130,7 +130,7 @@
   }
 
   /**
-   * Orden de visitas con una funcion de costo cualquiera (por ejemplo, con horarios de entrega).
+   * Orden de visitas con una funcion de costo cualquiera (por ejemplo, con horarios de visita).
    * @param {number} n          cantidad de nodos (0 = salida)
    * @param {(route:number[])=>number} cost   costo de una ruta que empieza en 0
    * @param {{timeMs?: number, seeds?: number[][]}} opt   seeds: ordenes iniciales sugeridos

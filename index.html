@@ -6,7 +6,7 @@
 <title>Rumbo · Optimizador de rutas</title>
 <meta name="description" content="Ordena las visitas a clientes por la ruta más corta. Skipertech.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -51,8 +51,8 @@
           </select>
         </label>
         <label>Hora de salida <input type="time" id="txtHora" value="08:00"></label>
-        <label>Minutos por entrega <input type="number" id="txtServicio" value="10" min="0" max="240"></label>
-        <label class="chk"><input type="checkbox" id="chkHorarios" checked> Respetar horarios de entrega</label>
+        <label>Minutos por visita <input type="number" id="txtServicio" value="10" min="0" max="240"></label>
+        <label class="chk"><input type="checkbox" id="chkHorarios" checked> Respetar horarios de visita</label>
         <label class="horario">Clientes "de mañana": hasta <input type="time" id="txtMFin" value="12:00"></label>
         <label class="horario">Clientes "de tarde": desde <input type="time" id="txtTIni" value="13:00"></label>
       </div>
@@ -74,6 +74,11 @@
         <h3>Para el chofer</h3>
         <div id="lnkMaps" class="links"></div>
         <a id="lnkWhatsapp" class="btn whatsapp" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+        <div id="boxPlan" hidden>
+          <h3>Seguimiento</h3>
+          <a id="lnkPlan" class="btn plan" target="_blank" rel="noopener">Guardar como plan</a>
+          <p class="muted" id="lblPlan"></p>
+        </div>
       </div>
     </div>
   </section>
@@ -90,7 +95,7 @@
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="tsp.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="tsp.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

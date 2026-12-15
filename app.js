@@ -3,11 +3,13 @@
  *
  * Parametros por URL (los arma GeneXus u otro sistema):
  *   o = salida            "Nombre~lat~lon"
- *   p = clientes          "cod~Nombre~lat~lon~horario~minutos|..."  (horario M/T/9-12 y minutos opcionales; cod opcional)
+ *   b = id de la salida   (opcional, ej. POICod de Flota)
+ *   p = clientes          "cod~Nombre~lat~lon~horario~minutos~id|..."  (horario M/T/9-12, minutos e id opcionales; cod opcional)
  *   r = 1|0               volver a la salida (por defecto 1)
  *   t = HH:MM             hora de salida
- *   s = minutos           tiempo por entrega
+ *   s = minutos           tiempo por visita
  *   c = duration|distance criterio
+ *   g = URL del sistema   donde guardar la ruta calculada como plan (boton "Guardar como plan", ver armarPlan)
  * Si viene p, la ruta se calcula sola al abrir.
  */
 (function () {
@@ -32,7 +34,7 @@
 
   // ---------- lectura de puntos ----------
   // Linea: "Nombre; lat; lon" o "Nombre; lat; lon; horario; minutos"
-  //   horario: M (mañana), T (tarde), "9-12", "08:30-11:00" o vacio; minutos: tiempo de entrega de ese cliente
+  //   horario: M (mañana), T (tarde), "9-12", "08:30-11:00" o vacio; minutos: tiempo de visita de ese cliente
   function parseTexto(txt) {
     const pts = [], errores = [];
     txt.split(/\r?\n/).forEach((linea, i) => {
@@ -51,7 +53,7 @@
     return { pts, errores };
   }
 
-  // Horario de entrega -> ventana en minutos del dia {a, b, txt} o null (cualquier hora)
+  // Horario de visita -> ventana en minutos del dia {a, b, txt} o null (cualquier hora)
   const aMin = (v, def) => { const x = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return x ? +x[1] * 60 + +x[2] : def; };
   function ventana(ven) {
     const v = String(ven || '').trim();
@@ -79,20 +81,25 @@
     const o = (q.get('o') || '').split('~');
     base = o.length >= 3 ? { nombre: o.slice(0, o.length - 2).join(' ').trim() || 'Salida', lat: num(o[o.length - 2]), lon: num(o[o.length - 1]) } : null;
     if (base && (!isFinite(base.lat) || !isFinite(base.lon))) base = null;
+    if (base && parseInt(q.get('b'), 10) > 0) ids.set(clave(base), parseInt(q.get('b'), 10));
+    urlPlan = /^https?:\/\//i.test(q.get('g') || '') ? q.get('g') : '';   // solo http(s): nada de javascript:
     clientes = [];
     q.get('p').split('|').forEach((it) => {
       const f = it.split('~');
       if (f.length < 3) return;
-      let cod = '', nom, lat, lon, ven = '', min = 0;
-      if (f.length >= 6) {          // cod~Nombre~lat~lon~horario~minutos
+      let cod = '', nom, lat, lon, ven = '', min = 0, id = 0;
+      if (f.length >= 6) {          // cod~Nombre~lat~lon~horario~minutos[~id]
         cod = f[0].trim(); nom = f[1].trim(); lat = num(f[2]); lon = num(f[3]); ven = f[4].trim(); min = parseInt(f[5], 10) || 0;
+        id = parseInt(f[6], 10) || 0;
       } else {
         lat = num(f[f.length - 2]); lon = num(f[f.length - 1]);
         cod = f.length >= 4 ? f[0].trim() : '';
         nom = (f.length >= 4 ? f.slice(1, f.length - 2) : f.slice(0, f.length - 2)).join(' ').trim();
       }
       if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
-      clientes.push({ cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, ven, min, sel: false });
+      const c = { cod, nombre: cod ? `${nom} (${cod})` : nom, nom, lat, lon, ven, min, sel: false };
+      if (id > 0) ids.set(clave(c), id);
+      clientes.push(c);
     });
     if (q.get('pre') === '1') clientes.forEach((c) => { c.sel = true; });   // el sistema ya filtro: llegan marcados
     if (q.get('r') === '0') $('chkVuelve').checked = false;
@@ -106,7 +113,12 @@
 
   // ---------- seleccion de clientes (cuando el sistema manda todos los POI) ----------
   let base = null, clientes = [];
-  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // id de cada punto que vino del sistema, por coordenadas: los puntos pasan por el cuadro de texto
+  // y el usuario puede editarlo; los que se agregan a mano quedan sin id y no se guardan en el plan
+  const ids = new Map();
+  let urlPlan = '';
+  const clave = (p) => `${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}`;
+  const norm =(s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
   function mostrarSeleccion() {
     $('cardSeleccion').hidden = false;
@@ -270,7 +282,7 @@
       estado('Buscando el mejor orden…');
       await new Promise((r) => setTimeout(r, 20));
 
-      // horario y tiempo de entrega de cada punto (la salida no tiene)
+      // horario y tiempo de visita de cada punto (la salida no tiene)
       const t0 = h * 60 + m;
       const usarHorarios = $('chkHorarios').checked;
       const win = pts.map((p, i) => (i === 0 || !usarHorarios ? null : ventana(p.ven)));
@@ -308,9 +320,10 @@
         return { distance: M.distance[a][b], duration: M.duration[a][b] };
       });
 
-      // horas estimadas (con esperas por horario y el tiempo de entrega de cada cliente)
+      // horas estimadas (con esperas por horario y el tiempo de visita de cada cliente)
       let t = t0, kmTot = 0, segTot = 0, fuera = 0;
       const filas = [{ p: orden[0], eta: t, base: true, label: 'S', sub: 'Salida' }];
+      const paradas = [];   // para "Guardar como plan"
       tramos.forEach((tr, k) => {
         t += tr.duration / 60; kmTot += tr.distance; segTot += tr.duration;
         const destino = seq[k + 1], esRegreso = vuelve && k === tramos.length - 1;
@@ -322,13 +335,17 @@
           else if (t > w.b) { extra = ` · fuera de horario (${w.txt})`; warn = true; fuera++; }
           else extra = ` · horario ${w.txt}`;
         }
-        if (!esRegreso && pts[idx].min > 0) extra += ` · entrega ${pts[idx].min} min`;
+        if (!esRegreso && pts[idx].min > 0) extra += ` · visita ${pts[idx].min} min`;
         filas.push({ p: destino, eta: t, base: esRegreso, warn, label: esRegreso ? 'S' : String(k + 1),
           sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje${extra}` });
-        if (!esRegreso) { t += serv[idx]; segTot += serv[idx] * 60; }
+        if (!esRegreso) {
+          paradas.push({ id: ids.get(clave(pts[idx])) || 0, eta: t, win: win[idx], min: serv[idx] });
+          t += serv[idx]; segTot += serv[idx] * 60;
+        }
       });
 
       mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve, fuente: M.fuente, exact: sol.exact, servicioMin, conHorarios });
+      mostrarPlan({ t0, baseId: ids.get(clave(orden[0])) || 0, kmTot, segTot, paradas });
       if (fuera) estado(`${fuera} cliente${fuera === 1 ? '' : 's'} no llega${fuera === 1 ? '' : 'n'} dentro de su horario: probá salir más temprano o repartir los clientes en otra ruta.`, true);
       else estado(M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', M.fuente !== 'calle');
     } catch (e) {
@@ -347,8 +364,8 @@
     $('kFin').nextElementSibling.textContent = r.vuelve ? 'hora de regreso' : 'hora de fin';
     $('lblFuente').textContent = (r.fuente === 'calle' ? 'Distancias por calle (OSRM). ' : 'Distancias en línea recta ×1,3 a 30 km/h. ')
       + (r.exact ? 'Orden óptimo exacto.' : 'Orden optimizado (heurística).')
-      + (r.conHorarios ? ' Respeta los horarios de entrega.' : '')
-      + (r.servicioMin ? ` Entregas de ${r.servicioMin} min salvo las que tienen su propio tiempo.` : '');
+      + (r.conHorarios ? ' Respeta los horarios de visita.' : '')
+      + (r.servicioMin ? ` Visitas de ${r.servicioMin} min salvo las que tienen su propio tiempo.` : '');
 
     $('lstParadas').innerHTML = r.filas.map((f) => `
       <li${f.warn ? ' class="warn"' : ''}><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
@@ -358,7 +375,7 @@
     const links = linksMaps(r.seq);
     $('lnkMaps').innerHTML = links.map((l, i) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">Abrir en Google Maps${links.length > 1 ? ` – tramo ${i + 1} (paradas ${l.desde}–${l.hasta})` : ''}</a>`).join('');
 
-    const texto = ['Ruta de entregas:']
+    const texto = ['Ruta de visitas:']
       .concat(r.filas.slice(1).filter((f) => !f.base).map((f) => `${f.label}. ${f.p.nombre} (${hhmm(f.eta)})`))
       .concat([''], links.map((l, i) => (links.length > 1 ? `Tramo ${i + 1}: ` : 'Mapa: ') + l.url)).join('\n');
     $('lnkWhatsapp').href = 'https://wa.me/?text=' + encodeURIComponent(texto);
@@ -374,6 +391,31 @@
     });
     if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
     $('cardResultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Plan para guardar en el sistema de origen (Flota: RumboPlanGuardar / RumboPlanGrabar):
+  //   salida HH:MM | id de la salida | km | minutos totales | parada | parada ...
+  //   parada = id~orden~HH:MM estimada~ventana desde~ventana hasta~minutos de visita
+  //   ventana en minutos del dia; 0~0 = sin horario. Solo van los puntos con id (los cargados a mano no).
+  function armarPlan(r) {
+    const conId = r.paradas.filter((p) => p.id > 0);
+    const items = conId.map((p, i) => [p.id, i + 1, hhmm(p.eta), p.win ? Math.round(p.win.a) : 0, p.win ? Math.round(p.win.b) : 0, Math.round(p.min)].join('~'));
+    return { texto: [hhmm(r.t0), r.baseId, (r.kmTot / 1000).toFixed(1), Math.round(r.segTot / 60)].concat(items).join('|'),
+      cant: conId.length, sinId: r.paradas.length - conId.length };
+  }
+  function mostrarPlan(r) {
+    $('boxPlan').hidden = !urlPlan;
+    if (!urlPlan) return;
+    const plan = armarPlan(r);
+    const a = $('lnkPlan');
+    if (!plan.cant) {
+      a.removeAttribute('href');
+      $('lblPlan').textContent = 'Ninguna parada viene del sistema: no hay nada para guardar.';
+      return;
+    }
+    a.href = urlPlan + (urlPlan.includes('?') ? '&' : '?') + 'd=' + encodeURIComponent(plan.texto);
+    $('lblPlan').textContent = 'Se abre Flota para elegir el móvil y la fecha. Después se compara con el recorrido real.'
+      + (plan.sinId ? ` ${plan.sinId} parada${plan.sinId === 1 ? '' : 's'} cargada${plan.sinId === 1 ? '' : 's'} a mano no se guarda${plan.sinId === 1 ? '' : 'n'}.` : '');
   }
 
   function contar() {
@@ -397,7 +439,7 @@
   $('txtPuntos').addEventListener('input', contar);
   $('btnOptimizar').addEventListener('click', optimizar);
   $('btnPrint').addEventListener('click', () => window.print());
-  // Sin horarios: se ocultan los cortes de mañana/tarde (los minutos de entrega por cliente se siguen usando)
+  // Sin horarios: se ocultan los cortes de mañana/tarde (los minutos de visita por cliente se siguen usando)
   const verCortes = () => document.querySelectorAll('.opts label.horario').forEach((l) => { l.hidden = !$('chkHorarios').checked; });
   $('chkHorarios').addEventListener('change', verCortes);
   if (parametros().get('h') === '0') $('chkHorarios').checked = false;   // ?h=0 / #h=0: arranca sin horarios
