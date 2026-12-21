@@ -59,7 +59,7 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .kpis b { display: block; font-size: 20px; color: var(--brand); }
 .kpis span { font-size: 12px; color: var(--muted); }
 .stops { list-style: none; padding: 0; margin: 8px 0 0; counter-reset: s; }
-.stops li { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: center;
+.stops li { display: grid; grid-template-columns: 30px 1fr auto auto; gap: 8px; align-items: center;
   padding: 7px 0; border-bottom: 1px solid var(--line); }
 .stops .n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700;
   font-size: 13px; display: grid; place-items: center; }
@@ -67,6 +67,8 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .stops .nm { font-weight: 600; }
 .stops .sub { font-size: 12px; color: var(--muted); }
 .stops .eta { font-variant-numeric: tabular-nums; font-weight: 600; }
+.stops .waze { background: #33ccff; color: #08324a; font-size: 12px; font-weight: 700; padding: 4px 9px;
+  border-radius: 14px; text-decoration: none; }
 .links { display: flex; flex-direction: column; gap: 6px; }
 .links a { color: var(--brand-2); }
 .pin { width: 28px; height: 28px; border-radius: 50%; background: #174f70; color: #fff; font: 700 13px/28px system-ui;

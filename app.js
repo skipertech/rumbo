@@ -263,6 +263,9 @@
     return out;
   }
 
+  // Waze no acepta paradas intermedias: un link por destino (en el celular abre la app)
+  const linkWaze = (p) => `https://waze.com/ul?ll=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&navigate=yes`;
+
   // ---------- proceso ----------
   function estado(msg, error) { const e = $('lblEstado'); e.textContent = msg || ''; e.className = 'status' + (error ? ' error' : ''); }
 
@@ -367,16 +370,18 @@
       + (r.conHorarios ? ' Respeta los horarios de visita.' : '')
       + (r.servicioMin ? ` Visitas de ${r.servicioMin} min salvo las que tienen su propio tiempo.` : '');
 
-    $('lstParadas').innerHTML = r.filas.map((f) => `
+    // Waze navega a un solo destino: un boton por parada (la salida no lleva)
+    $('lstParadas').innerHTML = r.filas.map((f, i) => `
       <li${f.warn ? ' class="warn"' : ''}><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
         <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span></span>
-        <span class="eta">${hhmm(f.eta)}</span></li>`).join('');
+        <span class="eta">${hhmm(f.eta)}</span>
+        ${i > 0 ? `<a class="waze no-print" href="${esc(linkWaze(f.p))}" target="_blank" rel="noopener" title="Ir con Waze">Waze</a>` : '<span></span>'}</li>`).join('');
 
     const links = linksMaps(r.seq);
     $('lnkMaps').innerHTML = links.map((l, i) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">Abrir en Google Maps${links.length > 1 ? ` – tramo ${i + 1} (paradas ${l.desde}–${l.hasta})` : ''}</a>`).join('');
 
     const texto = ['Ruta de visitas:']
-      .concat(r.filas.slice(1).filter((f) => !f.base).map((f) => `${f.label}. ${f.p.nombre} (${hhmm(f.eta)})`))
+      .concat(r.filas.slice(1).filter((f) => !f.base).map((f) => `${f.label}. ${f.p.nombre} (${hhmm(f.eta)}) Waze: ${linkWaze(f.p)}`))
       .concat([''], links.map((l, i) => (links.length > 1 ? `Tramo ${i + 1}: ` : 'Mapa: ') + l.url)).join('\n');
     $('lnkWhatsapp').href = 'https://wa.me/?text=' + encodeURIComponent(texto);
 
