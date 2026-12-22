@@ -59,7 +59,8 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .kpis b { display: block; font-size: 20px; color: var(--brand); }
 .kpis span { font-size: 12px; color: var(--muted); }
 .stops { list-style: none; padding: 0; margin: 8px 0 0; counter-reset: s; }
-.stops li { display: grid; grid-template-columns: 30px 1fr auto auto; gap: 8px; align-items: center;
+[hidden] { display: none !important; }   /* .link y .btn ponen display y le ganaban a hidden */
+.stops li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center;
   padding: 7px 0; border-bottom: 1px solid var(--line); }
 .stops .n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700;
   font-size: 13px; display: grid; place-items: center; }
@@ -69,6 +70,12 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .stops .eta { font-variant-numeric: tabular-nums; font-weight: 600; }
 .stops .waze { background: #33ccff; color: #08324a; font-size: 12px; font-weight: 700; padding: 4px 9px;
   border-radius: 14px; text-decoration: none; }
+.stops .drag { cursor: grab; touch-action: none; }
+.stops .mover { display: flex; flex-direction: column; gap: 2px; }
+.stops .mover button { border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 10px;
+  line-height: 1; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+.stops .mover button:disabled { opacity: .3; cursor: default; }
+.stops li.sortable-ghost { opacity: .4; }
 .links { display: flex; flex-direction: column; gap: 6px; }
 .links a { color: var(--brand-2); }
 .pin { width: 28px; height: 28px; border-radius: 50%; background: #174f70; color: #fff; font: 700 13px/28px system-ui;
@@ -77,7 +84,8 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
 .foot { font-size: 12px; color: var(--muted); padding: 6px 16px; border-top: 1px solid var(--line); background: var(--card); }
 .foot a { color: var(--brand-2); }
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; grid-template-rows: auto 55vh; }
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 55vh; }
+  .brand small { display: none; }
   .panel { order: 1; }
   .map-wrap { order: 2; }
 }

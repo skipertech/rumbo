@@ -313,50 +313,90 @@
       } else {
         sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
       }
-      const orden = sol.route.map((i) => pts[i]);
-      const seq = vuelve ? orden.concat([orden[0]]) : orden;
-
+      // se guarda todo lo calculado: al cambiar el orden a mano se recalcula sin volver a pedir distancias
+      ctx = { pts, M, win, serv, t0, vuelve, servicioMin, conHorarios, exact: sol.exact, rutaOpt: sol.route.slice(), route: null };
       estado('Dibujando el recorrido…');
-      const geo = M.fuente === 'calle' ? await geometria(seq) : null;
-      const tramos = geo ? geo.tramos : seq.slice(1).map((p, k) => {
-        const a = sol.route[k], b = vuelve && k === seq.length - 2 ? sol.route[0] : sol.route[k + 1];
-        return { distance: M.distance[a][b], duration: M.duration[a][b] };
-      });
-
-      // horas estimadas (con esperas por horario y el tiempo de visita de cada cliente)
-      let t = t0, kmTot = 0, segTot = 0, fuera = 0;
-      const filas = [{ p: orden[0], eta: t, base: true, label: 'S', sub: 'Salida' }];
-      const paradas = [];   // para "Guardar como plan"
-      tramos.forEach((tr, k) => {
-        t += tr.duration / 60; kmTot += tr.distance; segTot += tr.duration;
-        const destino = seq[k + 1], esRegreso = vuelve && k === tramos.length - 1;
-        const idx = esRegreso ? 0 : sol.route[k + 1];
-        let extra = '', warn = false;
-        if (!esRegreso && win[idx]) {
-          const w = win[idx];
-          if (t < w.a) { extra = ` · espera ${durTxt((w.a - t) * 60)} (${w.txt})`; segTot += (w.a - t) * 60; t = w.a; }
-          else if (t > w.b) { extra = ` · fuera de horario (${w.txt})`; warn = true; fuera++; }
-          else extra = ` · horario ${w.txt}`;
-        }
-        if (!esRegreso && pts[idx].min > 0) extra += ` · visita ${pts[idx].min} min`;
-        filas.push({ p: destino, eta: t, base: esRegreso, warn, label: esRegreso ? 'S' : String(k + 1),
-          sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje${extra}` });
-        if (!esRegreso) {
-          paradas.push({ id: ids.get(clave(pts[idx])) || 0, eta: t, win: win[idx], min: serv[idx] });
-          t += serv[idx]; segTot += serv[idx] * 60;
-        }
-      });
-
-      mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve, fuente: M.fuente, exact: sol.exact, servicioMin, conHorarios });
-      mostrarPlan({ t0, baseId: ids.get(clave(orden[0])) || 0, kmTot, segTot, paradas });
-      if (fuera) estado(`${fuera} cliente${fuera === 1 ? '' : 's'} no llega${fuera === 1 ? '' : 'n'} dentro de su horario: probá salir más temprano o repartir los clientes en otra ruta.`, true);
-      else estado(M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', M.fuente !== 'calle');
+      await calcular(sol.route, false, true);
     } catch (e) {
       estado('No se pudo calcular la ruta: ' + e.message, true);
     } finally {
       $('btnOptimizar').disabled = false;
     }
   }
+
+  // Horas, km, lista, mapa y links para un orden dado (route = indices de ctx.pts, 0 = salida).
+  // manual = el usuario cambio el orden; ajustar = encuadrar el mapa y llevar la vista al resultado.
+  let ctx = null, calcN = 0;
+  async function calcular(route, manual, ajustar) {
+    const c = ctx, n = ++calcN;
+    const orden = route.map((i) => c.pts[i]);
+    const seq = c.vuelve ? orden.concat([orden[0]]) : orden;
+    const geo = c.M.fuente === 'calle' ? await geometria(seq) : null;
+    if (n !== calcN) return;   // mientras tanto llego otro cambio de orden: vale el ultimo
+    const tramos = geo ? geo.tramos : seq.slice(1).map((p, k) => {
+      const a = route[k], b = c.vuelve && k === seq.length - 2 ? route[0] : route[k + 1];
+      return { distance: c.M.distance[a][b], duration: c.M.duration[a][b] };
+    });
+
+    // horas estimadas (con esperas por horario y el tiempo de visita de cada cliente)
+    let t = c.t0, kmTot = 0, segTot = 0, fuera = 0;
+    const filas = [{ p: orden[0], eta: t, base: true, label: 'S', sub: 'Salida', idx: null }];
+    const paradas = [];   // para "Guardar como plan"
+    tramos.forEach((tr, k) => {
+      t += tr.duration / 60; kmTot += tr.distance; segTot += tr.duration;
+      const destino = seq[k + 1], esRegreso = c.vuelve && k === tramos.length - 1;
+      const idx = esRegreso ? 0 : route[k + 1];
+      let extra = '', warn = false;
+      if (!esRegreso && c.win[idx]) {
+        const w = c.win[idx];
+        if (t < w.a) { extra = ` · espera ${durTxt((w.a - t) * 60)} (${w.txt})`; segTot += (w.a - t) * 60; t = w.a; }
+        else if (t > w.b) { extra = ` · fuera de horario (${w.txt})`; warn = true; fuera++; }
+        else extra = ` · horario ${w.txt}`;
+      }
+      if (!esRegreso && c.pts[idx].min > 0) extra += ` · visita ${c.pts[idx].min} min`;
+      filas.push({ p: destino, eta: t, base: esRegreso, warn, label: esRegreso ? 'S' : String(k + 1), idx: esRegreso ? null : idx,
+        sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje${extra}` });
+      if (!esRegreso) {
+        paradas.push({ id: ids.get(clave(c.pts[idx])) || 0, eta: t, win: c.win[idx], min: c.serv[idx] });
+        t += c.serv[idx]; segTot += c.serv[idx] * 60;
+      }
+    });
+
+    c.route = route.slice();
+    mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve: c.vuelve, fuente: c.M.fuente, exact: c.exact, servicioMin: c.servicioMin,
+      conHorarios: c.conHorarios, manual, ajustar });
+    mostrarPlan({ t0: c.t0, baseId: ids.get(clave(orden[0])) || 0, kmTot, segTot, paradas });
+    if (fuera) estado(`${fuera} cliente${fuera === 1 ? '' : 's'} no llega${fuera === 1 ? '' : 'n'} dentro de su horario: ` + (manual ? 'revisá el orden.' : 'probá salir más temprano o repartir los clientes en otra ruta.'), true);
+    else estado(c.M.fuente === 'calle' ? '' : 'El servidor de distancias no respondió: se usó distancia en línea recta (aproximada).', c.M.fuente !== 'calle');
+  }
+
+  // ---------- cambio de orden a mano ----------
+  function reordenar(route, manual) {
+    estado('Recalculando…');
+    calcular(route, manual !== false, false).catch((e) => estado('No se pudo recalcular la ruta: ' + e.message, true));
+  }
+  // flechas: suben o bajan una parada un lugar (la salida y el regreso no se mueven)
+  $('lstParadas').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mov]');
+    if (!b || !ctx || !ctx.route) return;
+    const r = ctx.route.slice(), p = r.indexOf(+b.closest('li').dataset.idx), q = p + (+b.dataset.mov);
+    if (p < 1 || q < 1 || q >= r.length) return;
+    [r[p], r[q]] = [r[q], r[p]];
+    reordenar(r);
+  });
+  // arrastrar: se toma la parada por el numero
+  if (window.Sortable) {
+    Sortable.create($('lstParadas'), {
+      handle: '.drag', draggable: 'li', animation: 150,
+      onMove: (ev) => !ev.related.classList.contains('fijo'),   // nada antes de la salida ni despues del regreso
+      onEnd: () => {
+        if (!ctx || !ctx.route) return;
+        const r = [0].concat([...$('lstParadas').querySelectorAll('li[data-idx]')].map((li) => +li.dataset.idx));
+        if (r.join() !== ctx.route.join()) reordenar(r);
+      }
+    });
+  }
+  $('btnOrdenOpt').addEventListener('click', () => { if (ctx) reordenar(ctx.rutaOpt, false); });
 
   function mostrar(r) {
     $('cardResultado').hidden = false;
@@ -366,16 +406,24 @@
     $('kFin').textContent = hhmm(r.fin);
     $('kFin').nextElementSibling.textContent = r.vuelve ? 'hora de regreso' : 'hora de fin';
     $('lblFuente').textContent = (r.fuente === 'calle' ? 'Distancias por calle (OSRM). ' : 'Distancias en línea recta ×1,3 a 30 km/h. ')
-      + (r.exact ? 'Orden óptimo exacto.' : 'Orden optimizado (heurística).')
-      + (r.conHorarios ? ' Respeta los horarios de visita.' : '')
+      + (r.manual ? 'Orden cambiado a mano.' : r.exact ? 'Orden óptimo exacto.' : 'Orden optimizado (heurística).')
+      + (r.conHorarios && !r.manual ? ' Respeta los horarios de visita.' : '')
       + (r.servicioMin ? ` Visitas de ${r.servicioMin} min salvo las que tienen su propio tiempo.` : '');
+    $('btnOrdenOpt').hidden = !r.manual;
 
-    // Waze navega a un solo destino: un boton por parada (la salida no lleva)
-    $('lstParadas').innerHTML = r.filas.map((f, i) => `
-      <li${f.warn ? ' class="warn"' : ''}><span class="n${f.base ? ' base' : ''}">${esc(f.label)}</span>
+    // Waze navega a un solo destino: un boton por parada (la salida no lleva).
+    // Las paradas de clientes (con idx) se pueden mover: arrastrando el numero o con las flechas.
+    const nCli = r.filas.filter((f) => f.idx != null).length;
+    $('lstParadas').innerHTML = r.filas.map((f, i) => {
+      const mov = f.idx != null && nCli > 1;
+      const cls = [f.warn ? 'warn' : '', f.idx != null ? '' : 'fijo'].filter(Boolean).join(' ');
+      return `
+      <li${cls ? ` class="${cls}"` : ''}${f.idx != null ? ` data-idx="${f.idx}"` : ''}><span class="n${f.base ? ' base' : ''}${mov ? ' drag' : ''}"${mov ? ' title="Arrastrá para cambiar el orden"' : ''}>${esc(f.label)}</span>
         <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span></span>
         <span class="eta">${hhmm(f.eta)}</span>
-        ${i > 0 ? `<a class="waze no-print" href="${esc(linkWaze(f.p))}" target="_blank" rel="noopener" title="Ir con Waze">Waze</a>` : '<span></span>'}</li>`).join('');
+        ${i > 0 ? `<a class="waze no-print" href="${esc(linkWaze(f.p))}" target="_blank" rel="noopener" title="Ir con Waze">Waze</a>` : '<span></span>'}
+        ${mov ? `<span class="mover no-print"><button type="button" data-mov="-1" title="Subir"${i === 1 ? ' disabled' : ''}>▲</button><button type="button" data-mov="1" title="Bajar"${i === nCli ? ' disabled' : ''}>▼</button></span>` : '<span></span>'}</li>`;
+    }).join('');
 
     const links = linksMaps(r.seq);
     $('lnkMaps').innerHTML = links.map((l, i) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">Abrir en Google Maps${links.length > 1 ? ` – tramo ${i + 1} (paradas ${l.desde}–${l.hasta})` : ''}</a>`).join('');
@@ -394,6 +442,7 @@
       L.marker([f.p.lat, f.p.lon], { icon: pin(f.label, f.base) }).bindPopup(`<b>${esc(f.p.nombre)}</b><br>${hhmm(f.eta)}`).addTo(capa);
       bounds.push([f.p.lat, f.p.lon]);
     });
+    if (!r.ajustar) return;   // al reordenar a mano no se mueve el mapa ni la pagina
     if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
     $('cardResultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
