@@ -61,6 +61,9 @@
     const mFin = aMin($('txtMFin').value, 720), tIni = aMin($('txtTIni').value, 780);
     if (/^m/i.test(v)) return { a: 0, b: mFin, txt: `mañana, hasta ${hhmm(mFin)}` };
     if (/^t/i.test(v)) return { a: tIni, b: 1440, txt: `tarde, desde ${hhmm(tIni)}` };
+    // hora fija "10:30" (o "a las 10:30"): llegar a esa hora, con la tolerancia de la pantalla
+    const f = /^(?:a las\s*)?(\d{1,2}):(\d{2})$/i.exec(v);
+    if (f) { const a = +f[1] * 60 + +f[2], tol = Math.max(0, +$('txtTolFijo').value || 0); return { a, b: a + tol, txt: `a las ${hhmm(a)}` + (tol ? `, a más tardar ${hhmm(a + tol)}` : '') }; }
     const x = /(\d{1,2})(?::(\d{2}))?\s*(?:-|a|hasta)\s*(\d{1,2})(?::(\d{2}))?/i.exec(v);
     if (x) { const a = +x[1] * 60 + (+x[2] || 0), b = +x[3] * 60 + (+x[4] || 0); if (b > a) return { a, b, txt: `${hhmm(a)} a ${hhmm(b)}` }; }
     return null;
@@ -285,42 +288,71 @@
       estado('Buscando el mejor orden…');
       await new Promise((r) => setTimeout(r, 20));
 
-      // horario y tiempo de visita de cada punto (la salida no tiene)
-      const t0 = h * 60 + m;
-      const usarHorarios = $('chkHorarios').checked;
-      const win = pts.map((p, i) => (i === 0 || !usarHorarios ? null : ventana(p.ven)));
+      // tiempo de visita de cada punto (la salida no tiene). Se guarda todo lo calculado: al cambiar
+      // el orden o un horario a mano se recalcula sin volver a pedir distancias
       const serv = pts.map((p, i) => (i === 0 ? 0 : (p.min > 0 ? p.min : servicioMin)));
-      const conHorarios = win.some((w) => w);
-      // Recorre una ruta en el tiempo: espera si llega antes del horario y acumula minutos de atraso
-      function simular(route) {
-        let t = t0, late = 0, dist = 0;
-        for (let k = 1; k < route.length; k++) {
-          const a = route[k - 1], b = route[k];
-          t += M.duration[a][b] / 60; dist += M.distance[a][b];
-          const w = win[b];
-          if (w) { if (t < w.a) t = w.a; else if (t > w.b) late += t - w.b; }
-          t += serv[b];
-        }
-        if (vuelve && route.length > 1) { const a = route[route.length - 1]; t += M.duration[a][0] / 60; dist += M.distance[a][0]; }
-        return { t, late, dist };
-      }
-      let sol;
-      if (conHorarios) {
-        // primero cumplir los horarios (cada minuto de atraso pesa mucho), despues tiempo o distancia
-        const costo = (r) => { const s = simular(r); return (criterio === 'distance' ? s.dist / 500 : s.t - t0) + s.late * 1000; };
-        const semilla = [0].concat(pts.map((p, i) => i).slice(1).sort((x, y) => ((win[x] ? win[x].a : 0) - (win[y] ? win[y].a : 0)) || (M.duration[0][x] - M.duration[0][y])));
-        sol = RumboTSP.solveWith(pts.length, costo, { timeMs: 1500, seeds: [semilla] });
-      } else {
-        sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
-      }
-      // se guarda todo lo calculado: al cambiar el orden a mano se recalcula sin volver a pedir distancias
-      ctx = { pts, M, win, serv, t0, vuelve, servicioMin, conHorarios, exact: sol.exact, rutaOpt: sol.route.slice(), route: null };
+      ctx = { pts, M, serv, t0: h * 60 + m, vuelve, servicioMin, criterio, route: null, manual: false };
+      const route = resolver(ctx);
       estado('Dibujando el recorrido…');
-      await calcular(sol.route, false, true);
+      await calcular(route, false, true);
     } catch (e) {
       estado('No se pudo calcular la ruta: ' + e.message, true);
     } finally {
       $('btnOptimizar').disabled = false;
+    }
+  }
+
+  // Horario de cada punto (la salida no tiene; sin "Respetar horarios" ninguno)
+  const ventanas = (pts) => pts.map((p, i) => (i === 0 || !$('chkHorarios').checked ? null : ventana(p.ven)));
+
+  // Busca el mejor orden con la matriz ya calculada. Deja en c las ventanas, si es exacto y el orden optimo.
+  function resolver(c) {
+    const { pts, M, serv, t0, vuelve, criterio } = c;
+    const win = ventanas(pts);
+    c.win = win; c.conHorarios = win.some((w) => w);
+    // Recorre una ruta en el tiempo: espera si llega antes del horario y acumula minutos de atraso
+    function simular(route) {
+      let t = t0, late = 0, dist = 0;
+      for (let k = 1; k < route.length; k++) {
+        const a = route[k - 1], b = route[k];
+        t += M.duration[a][b] / 60; dist += M.distance[a][b];
+        const w = win[b];
+        if (w) { if (t < w.a) t = w.a; else if (t > w.b) late += t - w.b; }
+        t += serv[b];
+      }
+      if (vuelve && route.length > 1) { const a = route[route.length - 1]; t += M.duration[a][0] / 60; dist += M.distance[a][0]; }
+      return { t, late, dist };
+    }
+    let sol;
+    if (c.conHorarios) {
+      // primero cumplir los horarios (cada minuto de atraso pesa mucho), despues tiempo o distancia
+      const costo = (r) => { const s = simular(r); return (criterio === 'distance' ? s.dist / 500 : s.t - t0) + s.late * 1000; };
+      const semilla = [0].concat(pts.map((p, i) => i).slice(1).sort((x, y) => ((win[x] ? win[x].a : 0) - (win[y] ? win[y].a : 0)) || (M.duration[0][x] - M.duration[0][y])));
+      sol = RumboTSP.solveWith(pts.length, costo, { timeMs: 1500, seeds: [semilla] });
+    } else {
+      sol = RumboTSP.solve(M[criterio], { roundTrip: vuelve, timeMs: 1500 });
+    }
+    c.exact = sol.exact; c.rutaOpt = sol.route.slice();
+    return sol.route;
+  }
+
+  // Horario de una parada desde la lista del resultado. Queda tambien en el cuadro de puntos.
+  // Con el orden puesto a mano se respeta ese orden; si no, se vuelve a optimizar.
+  function editarHorario(idx) {
+    const p = ctx.pts[idx];
+    const v = window.prompt(`Horario de visita para ${p.nombre}\n10:30 = a esa hora · 9-12 = entre esas horas · M = mañana · T = tarde · vacío = sin horario`, p.ven || '');
+    if (v === null) return;
+    const nv = v.trim();
+    if (nv && !ventana(nv)) { estado(`No entendí el horario "${nv}". Ejemplos: 10:30, 9-12, 08:30-11:00, M o T.`, true); return; }
+    p.ven = nv;
+    $('txtPuntos').value = ctx.pts.map(linea).join('\n');
+    if (nv && !$('chkHorarios').checked) { $('chkHorarios').checked = true; verCortes(); }
+    if (ctx.manual) {
+      ctx.win = ventanas(ctx.pts); ctx.conHorarios = ctx.win.some((w) => w);
+      reordenar(ctx.route);
+    } else {
+      estado('Buscando el mejor orden…');
+      setTimeout(() => reordenar(resolver(ctx), false), 20);
     }
   }
 
@@ -355,6 +387,7 @@
       }
       if (!esRegreso && c.pts[idx].min > 0) extra += ` · visita ${c.pts[idx].min} min`;
       filas.push({ p: destino, eta: t, base: esRegreso, warn, label: esRegreso ? 'S' : String(k + 1), idx: esRegreso ? null : idx,
+        ven: esRegreso ? '' : c.pts[idx].ven,
         sub: `${kmTxt(tr.distance)} km · ${durTxt(tr.duration)} de viaje${extra}` });
       if (!esRegreso) {
         paradas.push({ id: ids.get(clave(c.pts[idx])) || 0, eta: t, win: c.win[idx], min: c.serv[idx] });
@@ -362,7 +395,7 @@
       }
     });
 
-    c.route = route.slice();
+    c.route = route.slice(); c.manual = manual;
     mostrar({ filas, seq, geo, kmTot, segTot, fin: t, vuelve: c.vuelve, fuente: c.M.fuente, exact: c.exact, servicioMin: c.servicioMin,
       conHorarios: c.conHorarios, manual, ajustar });
     mostrarPlan({ t0: c.t0, baseId: ids.get(clave(orden[0])) || 0, kmTot, segTot, paradas });
@@ -377,6 +410,8 @@
   }
   // flechas: suben o bajan una parada un lugar (la salida y el regreso no se mueven)
   $('lstParadas').addEventListener('click', (e) => {
+    const hb = e.target.closest('button[data-hor]');
+    if (hb && ctx) { editarHorario(+hb.closest('li').dataset.idx); return; }
     const b = e.target.closest('button[data-mov]');
     if (!b || !ctx || !ctx.route) return;
     const r = ctx.route.slice(), p = r.indexOf(+b.closest('li').dataset.idx), q = p + (+b.dataset.mov);
@@ -419,7 +454,7 @@
       const cls = [f.warn ? 'warn' : '', f.idx != null ? '' : 'fijo'].filter(Boolean).join(' ');
       return `
       <li${cls ? ` class="${cls}"` : ''}${f.idx != null ? ` data-idx="${f.idx}"` : ''}><span class="n${f.base ? ' base' : ''}${mov ? ' drag' : ''}"${mov ? ' title="Arrastrá para cambiar el orden"' : ''}>${esc(f.label)}</span>
-        <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span></span>
+        <span><span class="nm">${esc(f.p.nombre)}</span><br><span class="sub">${esc(f.sub)}</span>${f.idx != null ? ` <button type="button" class="link hor no-print" data-hor="1">${f.ven ? 'cambiar horario' : 'poner horario'}</button>` : ''}</span>
         <span class="eta">${hhmm(f.eta)}</span>
         ${i > 0 ? `<a class="waze no-print" href="${esc(linkWaze(f.p))}" target="_blank" rel="noopener" title="Ir con Waze">Waze</a>` : '<span></span>'}
         ${mov ? `<span class="mover no-print"><button type="button" data-mov="-1" title="Subir"${i === 1 ? ' disabled' : ''}>▲</button><button type="button" data-mov="1" title="Bajar"${i === nCli ? ' disabled' : ''}>▼</button></span>` : '<span></span>'}</li>`;

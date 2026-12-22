@@ -76,6 +76,7 @@ button.link { background: none; border: none; color: var(--brand-2); padding: 4p
   line-height: 1; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
 .stops .mover button:disabled { opacity: .3; cursor: default; }
 .stops li.sortable-ghost { opacity: .4; }
+.stops button.hor { padding: 0 2px; font-size: 12px; }
 .links { display: flex; flex-direction: column; gap: 6px; }
 .links a { color: var(--brand-2); }
 .pin { width: 28px; height: 28px; border-radius: 50%; background: #174f70; color: #fff; font: 700 13px/28px system-ui;

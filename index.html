@@ -6,7 +6,7 @@
 <title>Rumbo · Optimizador de rutas</title>
 <meta name="description" content="Ordena las visitas a clientes por la ruta más corta. Skipertech.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -35,7 +35,7 @@
 
     <div class="card no-print" id="cardInput">
       <h2>Puntos a visitar</h2>
-      <p class="hint">Una línea por cliente: <code>Nombre; latitud; longitud</code>, y opcional <code>; horario; minutos</code> (horario: <code>M</code>, <code>T</code> o <code>9-12</code>). La primera línea es la <b>salida</b> (depósito o local).</p>
+      <p class="hint">Una línea por cliente: <code>Nombre; latitud; longitud</code>, y opcional <code>; horario; minutos</code> (horario: <code>M</code>, <code>T</code>, <code>9-12</code> o una hora fija como <code>10:30</code>). La primera línea es la <b>salida</b> (depósito o local).</p>
       <textarea id="txtPuntos" rows="8" spellcheck="false" placeholder="Imprenta; -34.9011; -56.1645&#10;Cliente A; -34.8900; -56.1500"></textarea>
       <div class="row">
         <button id="btnEjemplo" class="ghost">Cargar ejemplo</button>
@@ -55,6 +55,7 @@
         <label class="chk"><input type="checkbox" id="chkHorarios" checked> Respetar horarios de visita</label>
         <label class="horario">Clientes "de mañana": hasta <input type="time" id="txtMFin" value="12:00"></label>
         <label class="horario">Clientes "de tarde": desde <input type="time" id="txtTIni" value="13:00"></label>
+        <label class="horario">Hora fija: tolerancia (min) <input type="number" id="txtTolFijo" value="10" min="0" max="120"></label>
       </div>
 
       <button id="btnOptimizar" class="primary">Optimizar ruta</button>
@@ -98,7 +99,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
-<script src="tsp.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="tsp.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
